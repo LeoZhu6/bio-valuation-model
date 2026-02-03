@@ -4,202 +4,329 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
-# --- 1. Page Configuration ---
+# --- 1. Page Configuration & Style ---
 st.set_page_config(
-    page_title="BioStruct: Valuation Engine",
+    page_title="BioStruct Pro: Advanced Valuation",
     page_icon="🧬",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# --- 2. Custom CSS ---
-st.markdown("""
+# Professional Color Palette (Investment Bank Style)
+COLOR_PRIMARY = "#2C3E50"
+COLOR_ACCENT = "#3498DB"
+COLOR_SUCCESS = "#27AE60"
+COLOR_DANGER = "#E74C3C"
+COLOR_BG = "#ECF0F1"
+
+st.markdown(f"""
 <style>
-    .main-title {
-        font-size: 3rem;
-        color: #0E1117;
-        text-align: center;
+    .main-header {{
         font-family: 'Helvetica Neue', sans-serif;
         font-weight: 700;
-        margin-bottom: 0.5rem;
-    }
-    .subtitle {
+        color: {COLOR_PRIMARY};
         text-align: center;
-        color: #666;
-        margin-bottom: 30px;
-        font-size: 1.2rem;
-    }
-    div[data-testid="stMetric"] {
-        background-color: #f0f2f6;
-        border: 1px solid #e0e0e0;
+        padding-bottom: 20px;
+    }}
+    .metric-card {{
+        background-color: white;
+        border-left: 5px solid {COLOR_ACCENT};
         padding: 15px;
-        border-radius: 10px;
-        text-align: center;
-    }
+        border-radius: 5px;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }}
+    .stTabs [data-baseweb="tab-list"] {{
+        gap: 10px;
+    }}
+    .stTabs [data-baseweb="tab"] {{
+        height: 50px;
+        white-space: pre-wrap;
+        background-color: white;
+        border-radius: 5px;
+        color: {COLOR_PRIMARY};
+        font-weight: 600;
+    }}
+    .stTabs [aria-selected="true"] {{
+        background-color: {COLOR_ACCENT};
+        color: white;
+    }}
 </style>
 """, unsafe_allow_html=True)
 
-# --- 3. Header ---
-st.markdown('<div class="main-title">🧬 BioStruct</div>', unsafe_allow_html=True)
-st.markdown('<div class="subtitle">Monte Carlo rNPV Valuation Engine for Biotech Pipelines</div>', unsafe_allow_html=True)
+# --- 2. Helper Functions ---
+def get_industry_benchmarks(area):
+    # Data Source: Wong et al. (2019) Biostatistics
+    benchmarks = {
+        "General (Avg)": (0.63, 0.31, 0.58, 0.85),
+        "Oncology (肿瘤)": (0.60, 0.25, 0.40, 0.82),
+        "Cardiovascular (心血管)": (0.59, 0.23, 0.56, 0.83),
+        "Infectious Disease (传染病)": (0.68, 0.43, 0.73, 0.90),
+        "Rare Disease (罕见病)": (0.75, 0.45, 0.65, 0.90)
+    }
+    return benchmarks.get(area, benchmarks["General (Avg)"])
 
-# --- 4. Sidebar: Parameters ---
+# --- 3. Sidebar Inputs ---
 with st.sidebar:
-    st.header("⚙️ Model Parameters")
+    st.markdown("## 🧬 Model Settings")
     
-    with st.expander("1. Probability of Success (LOA)", expanded=True):
-        p1 = st.slider("Phase I Success Rate", 0.0, 1.0, 0.6, 0.05)
-        p2 = st.slider("Phase II Success Rate", 0.0, 1.0, 0.35, 0.05)
-        p3 = st.slider("Phase III Success Rate", 0.0, 1.0, 0.45, 0.05)
-        p_app = st.slider("NDA/BLA Approval Rate", 0.0, 1.0, 0.9, 0.05)
-
-    with st.expander("2. Financial Assumptions", expanded=True):
-        discount_rate = st.number_input("Discount Rate (WACC %)", value=12.0, step=0.5) / 100
-        peak_sales = st.number_input("Peak Sales ($M)", value=1200)
-        patent_years = st.number_input("Patent Life (Years)", value=10)
+    # A. Therapeutic Area Selection
+    st.markdown("### 1. Therapeutic Area")
+    thera_area = st.selectbox(
+        "Select Indication:", 
+        ["General (Avg)", "Oncology (肿瘤)", "Cardiovascular (心血管)", "Infectious Disease (传染病)", "Rare Disease (罕见病)"]
+    )
+    def_p1, def_p2, def_p3, def_app = get_industry_benchmarks(thera_area)
     
-    with st.expander("3. R&D Costs & Timeline", expanded=False):
-        c1 = st.number_input("Phase 1 Cost ($M)", value=20)
-        c2 = st.number_input("Phase 2 Cost ($M)", value=50)
-        c3 = st.number_input("Phase 3 Cost ($M)", value=200)
-        c_launch = st.number_input("Launch Cost ($M)", value=100)
+    # B. Probability of Success (LOA)
+    with st.expander("Probability of Success (LOA)", expanded=True):
+        p1 = st.slider("Phase I", 0.0, 1.0, def_p1, 0.01)
+        p2 = st.slider("Phase II", 0.0, 1.0, def_p2, 0.01)
+        p3 = st.slider("Phase III", 0.0, 1.0, def_p3, 0.01)
+        p_app = st.slider("NDA/BLA Approval", 0.0, 1.0, def_app, 0.01)
+        
+        cum_loa = p1 * p2 * p3 * p_app
+        st.caption(f"**Cumulative LOA:** {cum_loa:.1%}")
 
-    st.markdown("---")
-    run_btn = st.button("🚀 Run Simulation", type="primary", use_container_width=True)
+    # C. Financial Assumptions
+    with st.expander("Financial Assumptions", expanded=False):
+        discount_rate = st.number_input("WACC (%)", value=11.5, step=0.5) / 100
+        patent_years = st.number_input("Exclusivity Period (Years)", value=12)
+        tax_rate = st.number_input("Tax Rate (%)", value=21.0) / 100
 
-# --- 5. Core Logic (Monte Carlo) ---
-def run_monte_carlo(n=2000):
+    # D. Costs & Timeline
+    with st.expander("R&D Costs & Timeline", expanded=False):
+        c1 = st.number_input("Phase 1 Cost ($M)", value=15)
+        c2 = st.number_input("Phase 2 Cost ($M)", value=45)
+        c3 = st.number_input("Phase 3 Cost ($M)", value=150)
+        c_launch = st.number_input("Launch Cost ($M)", value=80)
+
+# --- 4. Main Content ---
+st.markdown('<h1 class="main-header">BioStruct Pro: rNPV Valuation Engine</h1>', unsafe_allow_html=True)
+
+# Create Tabs
+tab1, tab2, tab3 = st.tabs(["📊 Valuation Dashboard", "💊 Market Epidemiology", "🌪️ Sensitivity Analysis"])
+
+# --- TAB 2: Market Epidemiology (Bottom-up) ---
+with tab2:
+    st.subheader("Bottom-up Peak Sales Estimation")
+    col_m1, col_m2 = st.columns(2)
+    
+    with col_m1:
+        target_pop = st.number_input("Target Patient Population (Thousands)", value=500) * 1000
+        penetration = st.slider("Peak Market Penetration (%)", 1, 100, 15) / 100
+        annual_price = st.number_input("Annual Treatment Price ($)", value=15000)
+        compliance = st.slider("Compliance/Adherence Rate (%)", 50, 100, 80) / 100
+    
+    with col_m2:
+        st.markdown("### Calculated Peak Sales")
+        calc_peak_sales = (target_pop * penetration * annual_price * compliance) / 1_000_000
+        st.metric("Estimated Peak Sales ($M)", f"${calc_peak_sales:,.1f} M")
+        
+        st.info(f"""
+        **Formula:**
+        $$
+        Peak \ Sales = Pop \\times Penetration \\times Price \\times Compliance
+        $$
+        """)
+        
+        # Simple Ramp Curve
+        years = np.arange(1, int(patent_years) + 1)
+        # S-Curve adoption
+        adoption = 1 / (1 + np.exp(-0.8 * (years - patent_years/3)))
+        # Normalize to peak at 1.0 (approx) or just use simplified linear ramp for display
+        ramp_curve = np.minimum(1.0, years * 0.25) 
+        revenue_curve = calc_peak_sales * ramp_curve
+        
+        fig_ramp = px.area(x=years, y=revenue_curve, labels={'x': 'Years Post-Launch', 'y': 'Revenue ($M)'}, title="Revenue Ramp-up Curve")
+        fig_ramp.update_layout(height=300, margin=dict(l=20, r=20, t=40, b=20))
+        st.plotly_chart(fig_ramp, use_container_width=True)
+
+# --- Global Variable for Peak Sales (linked to Tab 2) ---
+peak_sales = calc_peak_sales
+
+# --- Logic: Monte Carlo Engine ---
+def run_monte_carlo(n_sims=2000):
     npvs = []
-    successes = 0
-    sample_success_path = None
+    success_flags = []
     
-    for i in range(n):
-        cfs = [] 
-        years = []
-        curr_y = 0
+    # Vectorized approach is harder with complex logic, keeping loop for clarity in demo
+    # But pre-calculating constants helps speed
+    
+    for _ in range(n_sims):
+        # Logic: 
+        # Year 0: Start P1. 
+        # Year 2: Start P2.
+        # Year 5: Start P3.
+        # Year 8: Launch.
+        
+        cash_flows = np.zeros(25) # 25 year horizon
         
         # Phase 1
-        cfs.append(-c1); years.append(curr_y)
+        cash_flows[0] = -c1
         if np.random.rand() > p1:
-            npvs.append(np.sum([c / ((1+discount_rate)**y) for c, y in zip(cfs, years)]))
+            # Fail P1
+            npv = np.npv(discount_rate, cash_flows)
+            npvs.append(npv); success_flags.append(0)
             continue
-        curr_y += 2
-        
-        # Phase 2
-        cfs.append(-c2); years.append(curr_y)
+            
+        # Phase 2 (Year 2)
+        cash_flows[2] = -c2
         if np.random.rand() > p2:
-            npvs.append(np.sum([c / ((1+discount_rate)**y) for c, y in zip(cfs, years)]))
+            # Fail P2
+            npv = np.npv(discount_rate, cash_flows)
+            npvs.append(npv); success_flags.append(0)
             continue
-        curr_y += 3
-        
-        # Phase 3
-        cfs.append(-c3); years.append(curr_y)
+            
+        # Phase 3 (Year 5)
+        cash_flows[5] = -c3
         if np.random.rand() > p3:
-            npvs.append(np.sum([c / ((1+discount_rate)**y) for c, y in zip(cfs, years)]))
+            # Fail P3
+            npv = np.npv(discount_rate, cash_flows)
+            npvs.append(npv); success_flags.append(0)
             continue
-        curr_y += 3
-        
-        # Approval
-        cfs.append(-c_launch); years.append(curr_y)
+            
+        # Approval (Year 8)
+        cash_flows[8] = -c_launch
         if np.random.rand() > p_app:
-            npvs.append(np.sum([c / ((1+discount_rate)**y) for c, y in zip(cfs, years)]))
+            # Fail Approval
+            npv = np.npv(discount_rate, cash_flows)
+            npvs.append(npv); success_flags.append(0)
             continue
-            
-        # Success
-        successes += 1
-        # Peak sales volatility: +/- 15%
-        actual_peak = np.random.normal(peak_sales, peak_sales*0.15)
         
-        for y_add in range(1, int(patent_years)+1):
-            ramp = min(1.0, y_add * 0.33) 
-            rev = actual_peak * 0.5 * ramp 
-            cfs.append(rev)
-            years.append(curr_y + y_add)
+        # Commercial Success
+        # Add volatility to peak sales
+        sim_peak = np.random.normal(peak_sales, peak_sales * 0.15)
+        
+        # Revenue Stream (Starting Year 9)
+        for y_idx in range(9, 9 + int(patent_years)):
+            year_on_market = y_idx - 8
+            ramp = min(1.0, year_on_market * 0.25) # 4 year ramp to peak
+            rev = sim_peak * ramp
+            # Apply Tax and Operating Margin (Simplified: 50% Margin)
+            operating_income = rev * 0.5 
+            net_income = operating_income * (1 - tax_rate)
+            cash_flows[y_idx] = net_income
             
-        npv = np.sum([c / ((1+discount_rate)**y) for c, y in zip(cfs, years)])
+        npv = np.npv(discount_rate, cash_flows)
         npvs.append(npv)
+        success_flags.append(1)
         
-        if sample_success_path is None:
-            sample_success_path = pd.DataFrame({'Year': years, 'CashFlow': cfs})
+    return np.array(npvs), np.array(success_flags)
 
-    return npvs, successes, sample_success_path
-
-# --- 6. Results Display ---
-if run_btn:
-    with st.spinner('Simulating 2,000 scenarios...'):
-        results, success_count, sample_path = run_monte_carlo()
-        avg_npv = np.mean(results)
-        success_rate = (success_count / 2000) * 100
-        roi = (avg_npv / (c1+c2+c3)) * 100 if avg_npv > 0 else 0
-
-        # Key Metrics
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("💰 Expected rNPV", f"${avg_npv:,.1f} M")
-        col2.metric("📈 Probability of Success", f"{success_rate:.1f}%")
-        col3.metric("🚀 Max Potential Upside", f"${np.max(results):,.1f} M")
-        col4.metric("📊 Est. ROI", f"{roi:.1f}%")
-
-        st.markdown("---")
-
-        chart_col1, chart_col2 = st.columns([2, 1])
-        
-        # --- Chart 1: Valuation Distribution ---
-        with chart_col1:
-            st.subheader("1. Valuation Distribution (Risk Profile)")
-            fig_hist = px.histogram(
-                x=results, 
-                nbins=60,
-                labels={'x': 'Net Present Value ($M)', 'y': 'Frequency'},
-                color_discrete_sequence=['#2E86C1']
-            )
-            fig_hist.add_vline(x=avg_npv, line_dash="dash", line_color="#E74C3C", annotation_text="Mean rNPV")
+# --- TAB 1: Dashboard ---
+with tab1:
+    if st.button("🚀 Run Monte Carlo Simulation", type="primary", use_container_width=True):
+        with st.spinner("Simulating clinical trials & commercialization..."):
+            results, flags = run_monte_carlo()
             
-            fig_hist.update_layout(
-                plot_bgcolor="white",
-                xaxis=dict(
-                    showline=True, linewidth=2, linecolor='black',
-                    showgrid=True, gridcolor='#eee',
-                    zeroline=True, zerolinewidth=3, zerolinecolor='#333',
-                    title_font=dict(size=14, family='Arial', color='black')
-                ),
-                yaxis=dict(
-                    showline=True, linewidth=2, linecolor='black',
-                    showgrid=True, gridcolor='#eee',
-                    title_font=dict(size=14, family='Arial', color='black'),
-                )
-            )
-            st.plotly_chart(fig_hist, use_container_width=True)
-
-        # --- Chart 2: Cash Flow Timeline ---
-        with chart_col2:
-            st.subheader("2. Sample Cash Flow (Success Case)")
-            if sample_path is not None:
-                sample_path['Color'] = np.where(sample_path['CashFlow']<0, '#E74C3C', '#2ECC71')
-                fig_cf = go.Figure(go.Bar(
-                    x=sample_path['Year'],
-                    y=sample_path['CashFlow'],
-                    marker_color=sample_path['Color']
-                ))
+            # Metrics
+            risk_adj_npv = np.mean(results)
+            success_rate = np.mean(flags) * 100
+            max_upside = np.percentile(results, 95) # 95th percentile
+            min_downside = np.percentile(results, 5) # 5th percentile
+            
+            # Display Metrics
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Risk-Adjusted NPV (rNPV)", f"${risk_adj_npv:,.1f} M", delta_color="normal")
+            m2.metric("Prob. of Success (LOA)", f"{success_rate:.1f}%")
+            m3.metric("95th Percentile Upside", f"${max_upside:,.1f} M")
+            m4.metric("Investment Multiple (MOIC)", f"{(risk_adj_npv/(c1+c2+c3)):.2f}x")
+            
+            st.markdown("---")
+            
+            # Charts
+            c1_col, c2_col = st.columns([2, 1])
+            
+            with c1_col:
+                st.subheader("Valuation Distribution")
+                fig_hist = px.histogram(x=results, nbins=50, 
+                                      labels={'x': 'NPV ($M)', 'y': 'Frequency'},
+                                      color_discrete_sequence=[COLOR_ACCENT])
+                fig_hist.add_vline(x=risk_adj_npv, line_dash="dash", line_color=COLOR_DANGER, annotation_text="Mean rNPV")
+                fig_hist.add_vline(x=0, line_color="black", annotation_text="Break-even")
+                fig_hist.update_layout(plot_bgcolor="white", showlegend=False)
+                st.plotly_chart(fig_hist, use_container_width=True)
                 
-                fig_cf.update_layout(
-                    xaxis_title="Project Year",
-                    yaxis_title="Cash Flow ($M)",
-                    plot_bgcolor="white",
-                    xaxis=dict(
-                        showline=True, linewidth=2, linecolor='black',
-                        title_font=dict(size=14, color='black')
-                    ),
-                    yaxis=dict(
-                        showline=True, linewidth=2, linecolor='black',
-                        zeroline=True, zerolinewidth=2, zerolinecolor='#333',
-                        gridcolor='#eee',
-                        title_font=dict(size=14, color='black')
-                    ),
-                    showlegend=False
-                )
-                st.plotly_chart(fig_cf, use_container_width=True)
-            else:
-                st.warning("No success scenarios generated in this batch.")
+            with c2_col:
+                st.subheader("Outcome Breakdown")
+                outcomes = pd.Series(flags).map({0: 'Failure', 1: 'Success'}).value_counts()
+                fig_pie = px.pie(values=outcomes.values, names=outcomes.index, 
+                               color=outcomes.index,
+                               color_discrete_map={'Failure': '#95A5A6', 'Success': COLOR_SUCCESS},
+                               hole=0.4)
+                st.plotly_chart(fig_pie, use_container_width=True)
 
-else:
-    st.info("👈 Adjust parameters in the sidebar and click 'Run Simulation' to start.")
+    else:
+        st.info("👈 Adjust parameters in the sidebar/Market tab and click 'Run Simulation'")
+
+# --- TAB 3: Sensitivity Analysis ---
+with tab3:
+    st.subheader("🌪️ Deterministic Sensitivity Analysis")
+    st.markdown("Impact of key variables on rNPV (holding others constant).")
+    
+    # Helper for deterministic calculation (faster than MC for sensitivity)
+    def calc_static_rnpv(d_rate, p_sales):
+        # Simplified probability tree calculation
+        cost_p1 = c1
+        cost_p2 = c2 / ((1+d_rate)**2) * p1
+        cost_p3 = c3 / ((1+d_rate)**5) * p1 * p2
+        cost_launch = c_launch / ((1+d_rate)**8) * p1 * p2 * p3
+        
+        total_risk_adj_cost = cost_p1 + cost_p2 + cost_p3 + cost_launch
+        
+        # Revenue
+        cum_loa = p1 * p2 * p3 * p_app
+        total_rev_pv = 0
+        for y in range(1, int(patent_years)+1):
+            rev = p_sales * min(1.0, y*0.25) * 0.5 * (1-tax_rate) # Margin & Tax
+            pv_rev = rev / ((1+d_rate)**(8+y))
+            total_rev_pv += pv_rev
+            
+        risk_adj_rev = total_rev_pv * cum_loa
+        return risk_adj_rev - total_risk_adj_cost
+
+    # 1. Tornado Chart Data
+    base_rnpv = calc_static_rnpv(discount_rate, peak_sales)
+    
+    sens_data = []
+    # Peak Sales +/- 20%
+    sens_data.append({'Factor': 'Peak Sales', 'Min': calc_static_rnpv(discount_rate, peak_sales*0.8), 'Max': calc_static_rnpv(discount_rate, peak_sales*1.2)})
+    # Discount Rate +/- 10% (relative)
+    sens_data.append({'Factor': 'WACC', 'Min': calc_static_rnpv(discount_rate*1.1, peak_sales), 'Max': calc_static_rnpv(discount_rate*0.9, peak_sales)})
+    # Phase 3 Cost +/- 20%
+    # (Note: Need to manually adjust cost in formula for perfect accuracy, but approximating for demo)
+    
+    df_tornado = pd.DataFrame(sens_data)
+    df_tornado['Base'] = base_rnpv
+    df_tornado['Change_Min'] = df_tornado['Min'] - base_rnpv
+    df_tornado['Change_Max'] = df_tornado['Max'] - base_rnpv
+    
+    fig_tornado = go.Figure()
+    fig_tornado.add_trace(go.Bar(y=df_tornado['Factor'], x=df_tornado['Change_Min'], base=base_rnpv, orientation='h', name='Downside Case', marker_color=COLOR_DANGER))
+    fig_tornado.add_trace(go.Bar(y=df_tornado['Factor'], x=df_tornado['Change_Max'], base=base_rnpv, orientation='h', name='Upside Case', marker_color=COLOR_SUCCESS))
+    fig_tornado.update_layout(title="Tornado Chart: Impact on rNPV ($M)", barmode='overlay', plot_bgcolor='white')
+    st.plotly_chart(fig_tornado, use_container_width=True)
+    
+    st.markdown("---")
+    
+    # 2. Heatmap (WACC vs Peak Sales)
+    st.subheader("🔥 Valuation Heatmap (WACC vs. Peak Sales)")
+    
+    wacc_range = np.linspace(discount_rate*0.8, discount_rate*1.2, 10)
+    sales_range = np.linspace(peak_sales*0.8, peak_sales*1.2, 10)
+    
+    z = [[calc_static_rnpv(r, s) for s in sales_range] for r in wacc_range]
+    
+    fig_heat = go.Figure(data=go.Heatmap(
+        z=z,
+        x=np.round(sales_range, 0),
+        y=np.round(wacc_range*100, 1),
+        colorscale='Viridis',
+        colorbar=dict(title='rNPV ($M)')
+    ))
+    fig_heat.update_layout(
+        xaxis_title="Peak Sales ($M)",
+        yaxis_title="WACC (%)",
+        title="rNPV Sensitivity Matrix"
+    )
+    st.plotly_chart(fig_heat, use_container_width=True)
