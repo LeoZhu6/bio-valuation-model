@@ -64,7 +64,7 @@ def calculate_npv(rate, values):
     return np.sum(values / ((1 + rate) ** times))
 
 def get_industry_benchmarks(area):
-    # Data Source: Wong et al. (2019) Biostatistics
+    # Data Source: Wong et al. (2019) Biostatistics (approximate illustrative values)
     benchmarks = {
         "General (Avg)": (0.63, 0.31, 0.58, 0.85),
         "Oncology (肿瘤)": (0.60, 0.25, 0.40, 0.82),
@@ -131,23 +131,61 @@ with tab2:
         calc_peak_sales = (target_pop * penetration * annual_price * compliance) / 1_000_000
         st.metric("Estimated Peak Sales ($M)", f"${calc_peak_sales:,.1f} M")
         
-        st.info(f"""
+        st.info("""
         **Formula:**
         $$
         Peak \ Sales = Pop \\times Penetration \\times Price \\times Compliance
         $$
         """)
         
-        # Simple Ramp Curve
+        # ---------- Improved Revenue Ramp-up Curve ----------
         years = np.arange(1, int(patent_years) + 1)
-        # S-Curve adoption
-        adoption = 1 / (1 + np.exp(-0.8 * (years - patent_years/3)))
-        # Normalize to peak at 1.0 (approx) or just use simplified linear ramp for display
         ramp_curve = np.minimum(1.0, years * 0.25) 
         revenue_curve = calc_peak_sales * ramp_curve
-        
-        fig_ramp = px.area(x=years, y=revenue_curve, labels={'x': 'Years Post-Launch', 'y': 'Revenue ($M)'}, title="Revenue Ramp-up Curve")
-        fig_ramp.update_layout(height=300, margin=dict(l=20, r=20, t=40, b=20))
+
+        fig_ramp = go.Figure()
+        fig_ramp.add_trace(go.Scatter(
+            x=years,
+            y=revenue_curve,
+            mode="lines+markers",
+            line=dict(color=COLOR_ACCENT, width=3),
+            name="Annual Revenue"
+        ))
+
+        # Peak sales reference line
+        fig_ramp.add_hline(
+            y=calc_peak_sales,
+            line_dash="dash",
+            line_color="gray",
+            annotation_text=f"Peak Sales ≈ ${calc_peak_sales:,.1f}M",
+            annotation_position="top right"
+        )
+
+        fig_ramp.update_layout(
+            title=dict(
+                text="Revenue Ramp-up After Launch",
+                x=0.02,
+                xanchor="left",
+                font=dict(size=16, color=COLOR_PRIMARY)
+            ),
+            xaxis=dict(
+                title="Years Post Launch",
+                tickmode="linear",
+                tick0=1,
+                dtick=1,
+                showline=True,
+                linecolor="black"
+            ),
+            yaxis=dict(
+                title="Annual Revenue ($M)",
+                showline=True,
+                linecolor="black"
+            ),
+            plot_bgcolor="white",
+            height=350,
+            margin=dict(l=40, r=20, t=60, b=40)
+        )
+
         st.plotly_chart(fig_ramp, use_container_width=True)
 
 # --- Global Variable for Peak Sales (linked to Tab 2) ---
@@ -159,18 +197,12 @@ def run_monte_carlo(n_sims=2000):
     success_flags = []
     
     for _ in range(n_sims):
-        # Logic: 
-        # Year 0: Start P1. 
-        # Year 2: Start P2.
-        # Year 5: Start P3.
-        # Year 8: Launch.
-        
-        cash_flows = np.zeros(25) # 25 year horizon
+        # Year 0: P1; Year 2: P2; Year 5: P3; Year 8: Launch
+        cash_flows = np.zeros(25)  # 25-year horizon
         
         # Phase 1
         cash_flows[0] = -c1
         if np.random.rand() > p1:
-            # Fail P1
             npv = calculate_npv(discount_rate, cash_flows)
             npvs.append(npv); success_flags.append(0)
             continue
@@ -178,7 +210,6 @@ def run_monte_carlo(n_sims=2000):
         # Phase 2 (Year 2)
         cash_flows[2] = -c2
         if np.random.rand() > p2:
-            # Fail P2
             npv = calculate_npv(discount_rate, cash_flows)
             npvs.append(npv); success_flags.append(0)
             continue
@@ -186,7 +217,6 @@ def run_monte_carlo(n_sims=2000):
         # Phase 3 (Year 5)
         cash_flows[5] = -c3
         if np.random.rand() > p3:
-            # Fail P3
             npv = calculate_npv(discount_rate, cash_flows)
             npvs.append(npv); success_flags.append(0)
             continue
@@ -194,21 +224,18 @@ def run_monte_carlo(n_sims=2000):
         # Approval (Year 8)
         cash_flows[8] = -c_launch
         if np.random.rand() > p_app:
-            # Fail Approval
             npv = calculate_npv(discount_rate, cash_flows)
             npvs.append(npv); success_flags.append(0)
             continue
         
         # Commercial Success
-        # Add volatility to peak sales
         sim_peak = np.random.normal(peak_sales, peak_sales * 0.15)
         
         # Revenue Stream (Starting Year 9)
         for y_idx in range(9, 9 + int(patent_years)):
             year_on_market = y_idx - 8
-            ramp = min(1.0, year_on_market * 0.25) # 4 year ramp to peak
+            ramp = min(1.0, year_on_market * 0.25)  # 4-year ramp
             rev = sim_peak * ramp
-            # Apply Tax and Operating Margin (Simplified: 50% Margin)
             operating_income = rev * 0.5 
             net_income = operating_income * (1 - tax_rate)
             cash_flows[y_idx] = net_income
@@ -225,13 +252,12 @@ with tab1:
         with st.spinner("Simulating clinical trials & commercialization..."):
             results, flags = run_monte_carlo()
             
-            # Metrics
             risk_adj_npv = np.mean(results)
             success_rate = np.mean(flags) * 100
-            max_upside = np.percentile(results, 95) # 95th percentile
-            min_downside = np.percentile(results, 5) # 5th percentile
+            max_upside = np.percentile(results, 95)  # 95th percentile
+            min_downside = np.percentile(results, 5)  # 5th percentile
             
-            # Display Metrics
+            # Metrics
             m1, m2, m3, m4 = st.columns(4)
             m1.metric("Risk-Adjusted NPV (rNPV)", f"${risk_adj_npv:,.1f} M", delta_color="normal")
             m2.metric("Prob. of Success (LOA)", f"{success_rate:.1f}%")
@@ -244,22 +270,41 @@ with tab1:
             c1_col, c2_col = st.columns([2, 1])
             
             with c1_col:
-                st.subheader("Valuation Distribution")
-                fig_hist = px.histogram(x=results, nbins=50, 
-                                      labels={'x': 'NPV ($M)', 'y': 'Frequency'},
-                                      color_discrete_sequence=[COLOR_ACCENT])
-                fig_hist.add_vline(x=risk_adj_npv, line_dash="dash", line_color=COLOR_DANGER, annotation_text="Mean rNPV")
-                fig_hist.add_vline(x=0, line_color="black", annotation_text="Break-even")
-                fig_hist.update_layout(plot_bgcolor="white", showlegend=False)
+                st.subheader("Valuation Distribution of Simulated Outcomes")
+                fig_hist = px.histogram(
+                    x=results,
+                    nbins=50,
+                    labels={'x': 'Project NPV ($M)', 'y': 'Number of Simulations'},
+                    color_discrete_sequence=[COLOR_ACCENT]
+                )
+                fig_hist.add_vline(
+                    x=risk_adj_npv,
+                    line_dash="dash",
+                    line_color=COLOR_DANGER,
+                    annotation_text="Mean rNPV"
+                )
+                fig_hist.add_vline(
+                    x=0,
+                    line_color="black",
+                    annotation_text="Break-even"
+                )
+                fig_hist.update_layout(
+                    plot_bgcolor="white",
+                    showlegend=False
+                )
                 st.plotly_chart(fig_hist, use_container_width=True)
                 
             with c2_col:
-                st.subheader("Outcome Breakdown")
+                st.subheader("Probability of Success vs Failure")
                 outcomes = pd.Series(flags).map({0: 'Failure', 1: 'Success'}).value_counts()
-                fig_pie = px.pie(values=outcomes.values, names=outcomes.index, 
-                               color=outcomes.index,
-                               color_discrete_map={'Failure': '#95A5A6', 'Success': COLOR_SUCCESS},
-                               hole=0.4)
+                fig_pie = px.pie(
+                    values=outcomes.values,
+                    names=outcomes.index, 
+                    color=outcomes.index,
+                    color_discrete_map={'Failure': '#95A5A6', 'Success': COLOR_SUCCESS},
+                    hole=0.4
+                )
+                fig_pie.update_layout(showlegend=True)
                 st.plotly_chart(fig_pie, use_container_width=True)
 
     else:
@@ -268,7 +313,7 @@ with tab1:
 # --- TAB 3: Sensitivity Analysis ---
 with tab3:
     st.subheader("🌪️ Deterministic Sensitivity Analysis")
-    st.markdown("Impact of key variables on rNPV (holding others constant).")
+    st.markdown("Impact of key value drivers on rNPV, holding other assumptions constant.")
     
     # Helper for deterministic calculation (faster than MC for sensitivity)
     def calc_static_rnpv(d_rate, p_sales):
@@ -284,39 +329,85 @@ with tab3:
         cum_loa = p1 * p2 * p3 * p_app
         total_rev_pv = 0
         for y in range(1, int(patent_years)+1):
-            rev = p_sales * min(1.0, y*0.25) * 0.5 * (1-tax_rate) # Margin & Tax
+            rev = p_sales * min(1.0, y*0.25) * 0.5 * (1-tax_rate)  # Margin & tax
             pv_rev = rev / ((1+d_rate)**(8+y))
             total_rev_pv += pv_rev
             
         risk_adj_rev = total_rev_pv * cum_loa
         return risk_adj_rev - total_risk_adj_cost
 
-    # 1. Tornado Chart Data
+    # --- 1. Tornado Chart Data ---
     base_rnpv = calc_static_rnpv(discount_rate, peak_sales)
     
     sens_data = []
     # Peak Sales +/- 20%
-    sens_data.append({'Factor': 'Peak Sales', 'Min': calc_static_rnpv(discount_rate, peak_sales*0.8), 'Max': calc_static_rnpv(discount_rate, peak_sales*1.2)})
+    sens_data.append({
+        'Factor': 'Peak Sales (±20%)',
+        'Min': calc_static_rnpv(discount_rate, peak_sales*0.8),
+        'Max': calc_static_rnpv(discount_rate, peak_sales*1.2)
+    })
     # Discount Rate +/- 10% (relative)
-    sens_data.append({'Factor': 'WACC', 'Min': calc_static_rnpv(discount_rate*1.1, peak_sales), 'Max': calc_static_rnpv(discount_rate*0.9, peak_sales)})
-    # Phase 3 Cost +/- 20%
-    # (Note: Need to manually adjust cost in formula for perfect accuracy, but approximating for demo)
+    sens_data.append({
+        'Factor': 'WACC (±10%)',
+        'Min': calc_static_rnpv(discount_rate*1.1, peak_sales),
+        'Max': calc_static_rnpv(discount_rate*0.9, peak_sales)
+    })
     
     df_tornado = pd.DataFrame(sens_data)
-    df_tornado['Base'] = base_rnpv
-    df_tornado['Change_Min'] = df_tornado['Min'] - base_rnpv
-    df_tornado['Change_Max'] = df_tornado['Max'] - base_rnpv
+    df_tornado['Delta_Min'] = df_tornado['Min'] - base_rnpv
+    df_tornado['Delta_Max'] = df_tornado['Max'] - base_rnpv
     
     fig_tornado = go.Figure()
-    fig_tornado.add_trace(go.Bar(y=df_tornado['Factor'], x=df_tornado['Change_Min'], base=base_rnpv, orientation='h', name='Downside Case', marker_color=COLOR_DANGER))
-    fig_tornado.add_trace(go.Bar(y=df_tornado['Factor'], x=df_tornado['Change_Max'], base=base_rnpv, orientation='h', name='Upside Case', marker_color=COLOR_SUCCESS))
-    fig_tornado.update_layout(title="Tornado Chart: Impact on rNPV ($M)", barmode='overlay', plot_bgcolor='white')
+
+    fig_tornado.add_trace(go.Bar(
+        y=df_tornado['Factor'],
+        x=df_tornado['Delta_Min'],
+        orientation='h',
+        name='Downside (− change)',
+        marker_color=COLOR_DANGER,
+        text=[f"{v:,.1f}M" for v in df_tornado['Delta_Min']],
+        textposition="inside"
+    ))
+
+    fig_tornado.add_trace(go.Bar(
+        y=df_tornado['Factor'],
+        x=df_tornado['Delta_Max'],
+        orientation='h',
+        name='Upside (+ change)',
+        marker_color=COLOR_SUCCESS,
+        text=[f"+{v:,.1f}M" for v in df_tornado['Delta_Max']],
+        textposition="inside"
+    ))
+
+    fig_tornado.update_layout(
+        title=dict(
+            text="Tornado Chart – Change in rNPV vs Base Case",
+            x=0.02,
+            xanchor="left",
+            font=dict(size=16, color=COLOR_PRIMARY)
+        ),
+        xaxis=dict(
+            title="Change in rNPV ($M)",
+            zeroline=True,
+            zerolinecolor="black",
+            showline=True,
+            linecolor="black"
+        ),
+        yaxis=dict(
+            title="Key Value Drivers",
+            showline=False
+        ),
+        barmode='relative',
+        plot_bgcolor='white',
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+    )
+
     st.plotly_chart(fig_tornado, use_container_width=True)
     
     st.markdown("---")
     
-    # 2. Heatmap (WACC vs Peak Sales)
-    st.subheader("🔥 Valuation Heatmap (WACC vs. Peak Sales)")
+    # --- 2. Heatmap (WACC vs Peak Sales) ---
+    st.subheader("🔥 Valuation Heatmap – WACC vs. Peak Sales")
     
     wacc_range = np.linspace(discount_rate*0.8, discount_rate*1.2, 10)
     sales_range = np.linspace(peak_sales*0.8, peak_sales*1.2, 10)
@@ -325,14 +416,43 @@ with tab3:
     
     fig_heat = go.Figure(data=go.Heatmap(
         z=z,
-        x=np.round(sales_range, 0),
-        y=np.round(wacc_range*100, 1),
+        x=np.round(sales_range, 1),
+        y=np.round(wacc_range*100, 2),
         colorscale='Viridis',
         colorbar=dict(title='rNPV ($M)')
     ))
+
+    # Mark Base Case
+    fig_heat.add_trace(go.Scatter(
+        x=[round(peak_sales, 1)],
+        y=[round(discount_rate*100, 2)],
+        mode="markers+text",
+        marker=dict(color="red", size=10),
+        text=["Base"],
+        textposition="top center",
+        name="Base Case"
+    ))
+
     fig_heat.update_layout(
-        xaxis_title="Peak Sales ($M)",
-        yaxis_title="WACC (%)",
-        title="rNPV Sensitivity Matrix"
+        title=dict(
+            text="rNPV Sensitivity Matrix – WACC vs Peak Sales",
+            x=0.02,
+            xanchor="left",
+            font=dict(size=16, color=COLOR_PRIMARY)
+        ),
+        xaxis=dict(
+            title="Peak Sales ($M)",
+            showgrid=True,
+            gridcolor="lightgray",
+            zeroline=False
+        ),
+        yaxis=dict(
+            title="WACC (%)",
+            showgrid=True,
+            gridcolor="lightgray",
+            zeroline=False
+        ),
+        plot_bgcolor="white"
     )
+
     st.plotly_chart(fig_heat, use_container_width=True)
