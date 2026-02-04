@@ -336,75 +336,96 @@ with tab3:
         risk_adj_rev = total_rev_pv * cum_loa
         return risk_adj_rev - total_risk_adj_cost
 
-    # --- 1. Tornado Chart Data ---
+        # --- 1. Tornado Chart Data ---
     base_rnpv = calc_static_rnpv(discount_rate, peak_sales)
     
     sens_data = []
     # Peak Sales +/- 20%
     sens_data.append({
-        'Factor': 'Peak Sales (±20%)',
+        'Factor': 'Peak Sales',
+        'Range': '±20%',
         'Min': calc_static_rnpv(discount_rate, peak_sales*0.8),
         'Max': calc_static_rnpv(discount_rate, peak_sales*1.2)
     })
     # Discount Rate +/- 10% (relative)
     sens_data.append({
-        'Factor': 'WACC (±10%)',
+        'Factor': 'WACC',
+        'Range': '±10%',
         'Min': calc_static_rnpv(discount_rate*1.1, peak_sales),
         'Max': calc_static_rnpv(discount_rate*0.9, peak_sales)
     })
     
     df_tornado = pd.DataFrame(sens_data)
+    df_tornado['Label'] = df_tornado['Factor'] + " (" + df_tornado['Range'] + ")"
     df_tornado['Delta_Min'] = df_tornado['Min'] - base_rnpv
     df_tornado['Delta_Max'] = df_tornado['Max'] - base_rnpv
     
     fig_tornado = go.Figure()
 
+    # Downside
     fig_tornado.add_trace(go.Bar(
-        y=df_tornado['Factor'],
+        y=df_tornado['Label'],
         x=df_tornado['Delta_Min'],
         orientation='h',
-        name='Downside (− change)',
+        name='Downside (unfavourable change)',
         marker_color=COLOR_DANGER,
         text=[f"{v:,.1f}M" for v in df_tornado['Delta_Min']],
-        textposition="inside"
+        textposition="inside",
+        hovertemplate=(
+            "%{y}<br>" +
+            "Scenario: downside<br>" +
+            "Change in rNPV: %{x:,.1f}M vs base<extra></extra>"
+        )
     ))
 
+    # Upside
     fig_tornado.add_trace(go.Bar(
-        y=df_tornado['Factor'],
+        y=df_tornado['Label'],
         x=df_tornado['Delta_Max'],
         orientation='h',
-        name='Upside (+ change)',
+        name='Upside (favourable change)',
         marker_color=COLOR_SUCCESS,
-        text=[f"+{v:,.1f}M" for v in df_tornado['Delta_Max']],
-        textposition="inside"
+        text=[f"{'+' if v>=0 else ''}{v:,.1f}M" for v in df_tornado['Delta_Max']],
+        textposition="inside",
+        hovertemplate=(
+            "%{y}<br>" +
+            "Scenario: upside<br>" +
+            "Change in rNPV: %{x:,.1f}M vs base<extra></extra>"
+        )
     ))
 
     fig_tornado.update_layout(
         title=dict(
-            text="Tornado Chart – Change in rNPV vs Base Case",
+            text="Tornado Chart – Impact on rNPV (relative to Base Case)",
             x=0.02,
             xanchor="left",
             font=dict(size=16, color=COLOR_PRIMARY)
         ),
         xaxis=dict(
-            title="Change in rNPV ($M)",
+            title="Change in rNPV vs Base Case ($M)",
             zeroline=True,
             zerolinecolor="black",
             showline=True,
             linecolor="black"
         ),
         yaxis=dict(
-            title="Key Value Drivers",
+            title="Key Value Drivers (change range)",
             showline=False
         ),
         barmode='relative',
         plot_bgcolor='white',
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1
+        ),
+        margin=dict(l=120, r=30, t=70, b=60)
     )
 
     st.plotly_chart(fig_tornado, use_container_width=True)
-    
-    st.markdown("---")
+
     
         # --- 2. Heatmap (WACC vs Peak Sales) ---
     st.subheader("🔥 Valuation Heatmap – WACC vs. Peak Sales")
@@ -466,6 +487,7 @@ with tab3:
     )
 
     st.plotly_chart(fig_heat, use_container_width=True)
+
 
 
 
