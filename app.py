@@ -406,7 +406,7 @@ with tab3:
     
     st.markdown("---")
     
-    # --- 2. Heatmap (WACC vs Peak Sales) ---
+        # --- 2. Heatmap (WACC vs Peak Sales) ---
     st.subheader("🔥 Valuation Heatmap – WACC vs. Peak Sales")
     
     wacc_range = np.linspace(discount_rate*0.8, discount_rate*1.2, 10)
@@ -422,33 +422,33 @@ with tab3:
         colorbar=dict(title='rNPV ($M)')
     ))
 
-    # Mark Base Case (clean label)
-base_x = round(peak_sales, 1)
-base_y = round(discount_rate * 100, 2)
+    # --------- Mark Base Case (clean label) ----------
+    base_x = round(peak_sales, 1)
+    base_y = round(discount_rate * 100, 2)
 
-fig_heat.add_trace(go.Scatter(
-    x=[base_x],
-    y=[base_y],
-    mode="markers+text",
-    marker=dict(color="red", size=10),
-    text=[f"Base Case ({base_x}, {base_y}%)"],
-    textfont=dict(color="red", size=11),
-    textposition="bottom right",
-    name="Base Case",
-    hovertemplate=(
-        "Base Case<br>" +
-        "Peak Sales: %{x} M<br>" +
-        "WACC: %{y}%<extra></extra>"
-    )
-))
-
+    fig_heat.add_trace(go.Scatter(
+        x=[base_x],
+        y=[base_y],
+        mode="markers+text",
+        marker=dict(color="red", size=10),
+        text=[f"Base Case ({base_x}, {base_y}%)"],
+        textfont=dict(color="red", size=11),
+        textposition="bottom right",
+        name="Base Case",
+        hovertemplate=(
+            "Base Case<br>" +
+            "Peak Sales: %{x} M<br>" +
+            "WACC: %{y}%<extra></extra>"
+        )
+    ))
+    # -------------------------------------------------
 
     fig_heat.update_layout(
         title=dict(
             text="rNPV Sensitivity Matrix – WACC vs Peak Sales",
-            x=0.02,
-            xanchor="left",
-            font=dict(size=16, color=COLOR_PRIMARY)
+        x=0.02,
+        xanchor="left",
+        font=dict(size=16, color=COLOR_PRIMARY)
         ),
         xaxis=dict(
             title="Peak Sales ($M)",
@@ -466,5 +466,7 @@ fig_heat.add_trace(go.Scatter(
     )
 
     st.plotly_chart(fig_heat, use_container_width=True)
+
+
 
 
