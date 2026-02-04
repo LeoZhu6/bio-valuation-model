@@ -422,16 +422,25 @@ with tab3:
         colorbar=dict(title='rNPV ($M)')
     ))
 
-    # Mark Base Case
-    fig_heat.add_trace(go.Scatter(
-        x=[round(peak_sales, 1)],
-        y=[round(discount_rate*100, 2)],
-        mode="markers+text",
-        marker=dict(color="red", size=10),
-        text=["Base"],
-        textposition="top center",
-        name="Base Case"
-    ))
+    # Mark Base Case (clean label)
+base_x = round(peak_sales, 1)
+base_y = round(discount_rate * 100, 2)
+
+fig_heat.add_trace(go.Scatter(
+    x=[base_x],
+    y=[base_y],
+    mode="markers+text",
+    marker=dict(color="red", size=10),
+    text=[f"Base Case ({base_x}, {base_y}%)"],
+    textfont=dict(color="red", size=11),
+    textposition="bottom right",
+    name="Base Case",
+    hovertemplate=(
+        "Base Case<br>" +
+        "Peak Sales: %{x} M<br>" +
+        "WACC: %{y}%<extra></extra>"
+    )
+))
 
     fig_heat.update_layout(
         title=dict(
@@ -456,3 +465,4 @@ with tab3:
     )
 
     st.plotly_chart(fig_heat, use_container_width=True)
+
