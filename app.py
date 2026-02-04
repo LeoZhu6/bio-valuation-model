@@ -54,6 +54,15 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 # --- 2. Helper Functions ---
+def calculate_npv(rate, values):
+    """
+    Manual NPV calculation to avoid dependency on numpy_financial
+    Formula: sum(values / (1 + rate)**t)
+    """
+    values = np.array(values)
+    times = np.arange(len(values))
+    return np.sum(values / ((1 + rate) ** times))
+
 def get_industry_benchmarks(area):
     # Data Source: Wong et al. (2019) Biostatistics
     benchmarks = {
@@ -149,9 +158,6 @@ def run_monte_carlo(n_sims=2000):
     npvs = []
     success_flags = []
     
-    # Vectorized approach is harder with complex logic, keeping loop for clarity in demo
-    # But pre-calculating constants helps speed
-    
     for _ in range(n_sims):
         # Logic: 
         # Year 0: Start P1. 
@@ -165,7 +171,7 @@ def run_monte_carlo(n_sims=2000):
         cash_flows[0] = -c1
         if np.random.rand() > p1:
             # Fail P1
-            npv = np.npv(discount_rate, cash_flows)
+            npv = calculate_npv(discount_rate, cash_flows)
             npvs.append(npv); success_flags.append(0)
             continue
             
@@ -173,7 +179,7 @@ def run_monte_carlo(n_sims=2000):
         cash_flows[2] = -c2
         if np.random.rand() > p2:
             # Fail P2
-            npv = np.npv(discount_rate, cash_flows)
+            npv = calculate_npv(discount_rate, cash_flows)
             npvs.append(npv); success_flags.append(0)
             continue
             
@@ -181,7 +187,7 @@ def run_monte_carlo(n_sims=2000):
         cash_flows[5] = -c3
         if np.random.rand() > p3:
             # Fail P3
-            npv = np.npv(discount_rate, cash_flows)
+            npv = calculate_npv(discount_rate, cash_flows)
             npvs.append(npv); success_flags.append(0)
             continue
             
@@ -189,7 +195,7 @@ def run_monte_carlo(n_sims=2000):
         cash_flows[8] = -c_launch
         if np.random.rand() > p_app:
             # Fail Approval
-            npv = np.npv(discount_rate, cash_flows)
+            npv = calculate_npv(discount_rate, cash_flows)
             npvs.append(npv); success_flags.append(0)
             continue
         
@@ -207,7 +213,7 @@ def run_monte_carlo(n_sims=2000):
             net_income = operating_income * (1 - tax_rate)
             cash_flows[y_idx] = net_income
             
-        npv = np.npv(discount_rate, cash_flows)
+        npv = calculate_npv(discount_rate, cash_flows)
         npvs.append(npv)
         success_flags.append(1)
         
