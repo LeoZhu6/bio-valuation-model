@@ -442,6 +442,7 @@ fig_heat.add_trace(go.Scatter(
     )
 ))
 
+
     fig_heat.update_layout(
         title=dict(
             text="rNPV Sensitivity Matrix – WACC vs Peak Sales",
@@ -465,4 +466,5 @@ fig_heat.add_trace(go.Scatter(
     )
 
     st.plotly_chart(fig_heat, use_container_width=True)
+
 
